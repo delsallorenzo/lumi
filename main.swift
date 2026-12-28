@@ -13,7 +13,6 @@ import Cocoa
 import IOKit
 import SwiftUI
 
-let stepPercent = 6.25  // like macOS: 16 steps
 let m1ddcPath = "/opt/homebrew/bin/m1ddc"
 let force = ProcessInfo.processInfo.environment["LUMI_FORCE"] != nil
 
@@ -21,8 +20,13 @@ func log(_ s: String) {
     FileHandle.standardError.write(Data("\(Date().formatted(.iso8601)) \(s)\n".utf8))
 }
 
+/// The next of 16 notches, like macOS: from a level between two notches it lands on the nearest
+/// one in that direction. Monitors only store whole numbers (68.75 reads back as 69), so a
+/// level within a quarter notch counts as being on it.
 func stepped(_ value: Double, up: Bool, max: Double) -> Double {
-    min(max, Swift.max(0, value + (up ? 1 : -1) * max * stepPercent / 100))
+    let notch = value / max * 16
+    let next = up ? (notch + 0.25).rounded(.down) + 1 : (notch - 0.25).rounded(.up) - 1
+    return min(16, Swift.max(0, next)) / 16 * max
 }
 
 @discardableResult
@@ -271,6 +275,12 @@ case "--test":
     precondition(stepped(2, up: false, max: 100) == 0)
     precondition(stepped(99, up: true, max: 100) == 100)
     precondition(stepped(128, up: true, max: 256) == 144)
+    precondition(stepped(67, up: true, max: 100) == 68.75)   // between notches: snaps
+    precondition(stepped(67, up: false, max: 100) == 62.5)
+    for n in 0..<16 {  // every notch survives the monitor's rounding, both ways
+        let a = Double(n) / 16 * 100, b = Double(n + 1) / 16 * 100
+        precondition(stepped(a.rounded(), up: true, max: 100) == b && stepped(b.rounded(), up: false, max: 100) == a)
+    }
     precondition(getBuiltin != nil && setBuiltin != nil, "DisplayServices missing")
     precondition(FileManager.default.isExecutableFile(atPath: m1ddcPath), "m1ddc missing")
     print("ok, external displays: \(externals().compactMap(uuid))")
